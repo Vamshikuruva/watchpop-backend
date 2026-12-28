@@ -1,4 +1,4 @@
-from app.db.chroma import songs_collection
+from app.db.database import get_conn
 
 
 def recommended_by(friend: str, metadata: dict) -> bool:
@@ -11,6 +11,7 @@ def recommended_by(friend: str, metadata: dict) -> bool:
     ]
 
     return friend.lower() in friends
+
 
 def metadata_contains(value: str, metadata_value: str) -> bool:
     if not metadata_value:
@@ -33,79 +34,68 @@ def list_songs(
     order: str = "asc",
     limit: int = 20
 ):
-    conditions = [{"user_id": user_id}]
+    query = """
+        SELECT track_id, title, artist, album, year, image_url,
+               preview_url, listened, friends_recommended, my_tags,
+               rating, created_at
+        FROM songs
+        WHERE user_id = %s
+    """
+    params: list = [user_id]
 
     if listened is not None:
-        conditions.append({"listened": listened})
+        query += " AND listened = %s"
+        params.append(listened)
 
-    if len(conditions) == 1:
-        where = conditions[0]
-    else:
-        where = {"$and": conditions}
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, params)
+            rows = cur.fetchall()
 
-    results = songs_collection.get(
-        where=where if where else None,
-    )
-
-    ids = results["ids"]
-    metadatas = results["metadatas"]
-
-    # 🔍 FRIEND FILTER (Python-side)
+    # Friend filter
     if friends_recommended:
         query_friends = [
             f.strip().lower()
             for f in friends_recommended.split(",")
         ]
-
-        filtered = [
-            (ids[i], metadatas[i])
-            for i in range(len(ids))
-            if any(
-                recommended_by(friend, metadatas[i])
-                for friend in query_friends
-            )
+        rows = [
+            row for row in rows
+            if any(recommended_by(friend, row) for friend in query_friends)
         ]
 
-        ids, metadatas = zip(*filtered) if filtered else ([], [])
-
-    # 🔍 TAG FILTER
+    # Tag filter
     if my_tags:
         query_tags = [
             t.strip().lower()
             for t in my_tags.split(",")
         ]
-
-        filtered = [
-            (ids[i], metadatas[i])
-            for i in range(len(ids))
+        rows = [
+            row for row in rows
             if any(
-                metadata_contains(tag, metadatas[i].get("my_tags", ""))
+                metadata_contains(tag, row.get("my_tags", ""))
                 for tag in query_tags
             )
         ]
 
-        ids, metadatas = zip(*filtered) if filtered else ([], [])
+    songs = [
+        {
+            "track_id": row.get("track_id"),
+            "title": row.get("title"),
+            "artist": row.get("artist"),
+            "album": row.get("album"),
+            "year": int(row["year"]) if row.get("year") else None,
+            "image_url": row.get("image_url"),
+            "preview_url": row.get("preview_url"),
+            "listened": row.get("listened"),
+            "friends_recommended": row.get("friends_recommended"),
+            "my_tags": row.get("my_tags"),
+            "rating": row.get("rating"),
+            "created_at": row.get("created_at"),
+        }
+        for row in rows
+    ]
 
-
-    # 🧱 Build response
-    songs = []
-    for song_id, meta in zip(ids, metadatas):
-        songs.append({
-            "track_id": meta.get("track_id"),
-            "title": meta.get("title"),
-            "artist": meta.get("artist"),
-            "album": meta.get("album"),
-            "year": int(meta["year"]) if meta.get("year") else None,
-            "image_url": meta.get("image_url"),
-            "preview_url": meta.get("preview_url"),
-            "listened": meta.get("listened"),
-            "friends_recommended": meta.get("friends_recommended"),
-            "my_tags": meta.get("my_tags"),
-            "rating": meta.get("rating"),
-            "created_at": meta.get("created_at"),
-        })
-
-    # 🔽 SORTING (Python-side)
+    # Sorting (Python-side to match previous behavior)
     if sort_by:
         reverse = order == "desc"
         songs.sort(
@@ -113,4 +103,4 @@ def list_songs(
             reverse=reverse
         )
 
-    return songs
+    return songs[:limit]

@@ -1,36 +1,38 @@
 import uuid
 from typing import Optional
-from app.db.chroma import client
-
-_USERS = client.get_or_create_collection("users")
+from app.db.database import get_conn
 
 
 def get_user_by_email(email: str) -> Optional[dict]:
-    result = _USERS.get(
-        where={"email": email},
-        limit=1
-    )
-
-    if not result["ids"]:
-        return None
-
-    return {
-        "id": result["ids"][0],
-        **result["metadatas"][0],
-    }
-
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, email, provider, password_hash, name
+                FROM users
+                WHERE email = %s
+                LIMIT 1
+                """,
+                (email,),
+            )
+            row = cur.fetchone()
+    return dict(row) if row else None
 
 
 def get_user_by_id(user_id: str) -> Optional[dict]:
-    result = _USERS.get(ids=[user_id])
-
-    if not result["ids"]:
-        return None
-
-    return {
-        "id": result["ids"][0],
-        **result["metadatas"][0],
-    }
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, email, provider, password_hash, name
+                FROM users
+                WHERE id = %s
+                LIMIT 1
+                """,
+                (user_id,),
+            )
+            row = cur.fetchone()
+    return dict(row) if row else None
 
 
 def create_user(email, provider, password_hash=None, name=None):
@@ -39,21 +41,16 @@ def create_user(email, provider, password_hash=None, name=None):
 
     user_id = str(uuid.uuid4())
 
-    metadata = {
-        "email": email,
-        "provider": provider,
-        "password_hash": password_hash,
-        "name": name,
-    }
-
-    # 🔥 Remove None values
-    metadata = {k: v for k, v in metadata.items() if v is not None}
-
-    _USERS.add(
-        ids=[user_id],
-        documents=[email],
-        metadatas=[metadata]
-    )
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO users (id, email, provider, password_hash, name)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (user_id, email, provider, password_hash, name),
+            )
+        conn.commit()
 
     return {
         "id": user_id,
@@ -62,8 +59,6 @@ def create_user(email, provider, password_hash=None, name=None):
         "password_hash": password_hash,
         "name": name,
     }
-
-
 
 
 def get_or_create_google_user(email, name):

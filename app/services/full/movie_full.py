@@ -1,6 +1,6 @@
 import httpx
 import os
-from app.db.chroma import movies_collection
+from app.db.database import get_conn
 
 OMDB_KEY = os.getenv("OMDB_API_KEY") or "7b6d1d87"
 
@@ -34,18 +34,20 @@ async def get_full_movie(imdb_id: str, user_id: str | None = None):
 
     # 2️⃣ Only check library if user exists
     if user_id:
-        results = movies_collection.get(
-            where={
-                "$and": [
-                    {"user_id": user_id},
-                    {"imdb_id": imdb_id}
-                ]
-            }
-        )
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT watched, rating, friends_recommended, my_tags
+                    FROM movies
+                    WHERE user_id = %s AND imdb_id = %s
+                    LIMIT 1
+                    """,
+                    (user_id, imdb_id),
+                )
+                meta = cur.fetchone()
 
-        if results["metadatas"]:
-            meta = results["metadatas"][0]
-
+        if meta:
             user_entry = {
                 "watched": meta.get("watched", False),
                 "rating": meta.get("rating"),

@@ -1,4 +1,4 @@
-from app.db.chroma import movies_collection
+from app.db.database import get_conn
 
 
 def recommended_by(friend: str, metadata: dict) -> bool:
@@ -34,75 +34,64 @@ def list_movies(
     order: str = "asc",
     limit: int = 20
 ):
-    conditions = [{"user_id": user_id}]
+    query = """
+        SELECT imdb_id, title, year, image_url, watched,
+               friends_recommended, my_tags, rating, created_at
+        FROM movies
+        WHERE user_id = %s
+    """
+    params: list = [user_id]
 
     if watched is not None:
-        conditions.append({"watched": watched})
+        query += " AND watched = %s"
+        params.append(watched)
 
-    if len(conditions) == 1:
-        where = conditions[0]
-    else:
-        where = {"$and": conditions}
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, params)
+            rows = cur.fetchall()
 
-    results = movies_collection.get(
-        where=where if where else None,
-    )
-
-    # ✅ ALWAYS initialize these
-    ids = results["ids"]
-    metadatas = results["metadatas"]
-
-    # 🔍 FRIEND FILTER
+    # Friend filter
     if friends_recommended:
         query_friends = [
             f.strip().lower()
             for f in friends_recommended.split(",")
         ]
-
-        filtered = [
-            (ids[i], metadatas[i])
-            for i in range(len(ids))
-            if any(
-                recommended_by(friend, metadatas[i])
-                for friend in query_friends
-            )
+        rows = [
+            row for row in rows
+            if any(recommended_by(friend, row) for friend in query_friends)
         ]
 
-        ids, metadatas = zip(*filtered) if filtered else ([], [])
-
-    # 🔍 TAG FILTER
+    # Tag filter
     if my_tag:
         query_tags = [
             t.strip().lower()
             for t in my_tag.split(",")
         ]
-
-        filtered = [
-            (ids[i], metadatas[i])
-            for i in range(len(ids))
+        rows = [
+            row for row in rows
             if any(
-                metadata_contains(tag, metadatas[i].get("my_tags", ""))
+                metadata_contains(tag, row.get("my_tags", ""))
                 for tag in query_tags
             )
         ]
 
-        ids, metadatas = zip(*filtered) if filtered else ([], [])
+    movies = [
+        {
+            "imdb_id": row.get("imdb_id"),
+            "title": row.get("title"),
+            "year": row.get("year"),
+            "image_url": row.get("image_url"),
+            "watched": row.get("watched"),
+            "friends_recommended": row.get("friends_recommended"),
+            "my_tags": row.get("my_tags"),
+            "rating": row.get("rating"),
+            "created_at": row.get("created_at"),
+        }
+        for row in rows
+    ]
 
-    # 🧱 Build response USING FILTERED DATA
-    movies = []
-    for movie_id, meta in zip(ids, metadatas):
-        movies.append({
-            "imdb_id": meta.get("imdb_id"),
-            "title": meta.get("title"),
-            "year": meta.get("year"),
-            "image_url": meta.get("image_url"),
-            "watched": meta.get("watched"),
-            "friends_recommended": meta.get("friends_recommended"),
-            "my_tags": meta.get("my_tags"),
-            "rating": meta.get("rating"),
-        })
-
-    # 🔽 SORTING (Python-side)
+    # Sorting (Python-side to match previous behavior)
     if sort_by:
         reverse = order == "desc"
         movies.sort(
@@ -110,4 +99,7 @@ def list_movies(
             reverse=reverse
         )
 
-    return movies
+    return [
+        {k: v for k, v in m.items() if k != "created_at"}
+        for m in movies
+    ][:limit]

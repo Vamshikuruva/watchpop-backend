@@ -1,35 +1,36 @@
-from app.db.chroma import movies_collection
+from app.db.database import get_conn
+
 
 def update_movie(user_id: str, imdb_id: str, request):
     movie_id = f"{user_id}:{imdb_id}"
-    result = movies_collection.get(
-        ids=[movie_id]
-    )
 
-    if not result["ids"]:
-        raise ValueError("Movie not found")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT user_id, watched, rating, my_tags FROM movies WHERE id = %s",
+                (movie_id,),
+            )
+            row = cur.fetchone()
 
-    metadata = result["metadatas"][0]
+            if not row:
+                raise ValueError("Movie not found")
 
-    if metadata.get("user_id") != user_id:
-        raise ValueError("Unauthorized")
+            if row["user_id"] != user_id:
+                raise ValueError("Unauthorized")
 
-    # Update watched
-    if request.watched is not None:
-        metadata["watched"] = request.watched
+            watched = request.watched if request.watched is not None else row["watched"]
+            rating = request.rating if request.rating is not None else row["rating"]
+            my_tags = request.my_tags if request.my_tags is not None else row["my_tags"]
 
-    # Update rating
-    if request.rating is not None:
-        metadata["rating"] = request.rating
-
-    # Update my_tags (replace strategy)
-    if request.my_tags is not None:
-        metadata["my_tags"] = request.my_tags
-
-    movies_collection.update(
-        ids=[movie_id],
-        metadatas=[metadata]
-    )
+            cur.execute(
+                """
+                UPDATE movies
+                SET watched = %s, rating = %s, my_tags = %s
+                WHERE id = %s
+                """,
+                (watched, rating, my_tags, movie_id),
+            )
+        conn.commit()
 
     return {
         "message": "Movie updated successfully",

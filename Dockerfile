@@ -9,12 +9,6 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Install system dependencies (important for chroma sometimes)
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
 # Copy requirements first (better caching)
 COPY requirements.txt .
 
@@ -22,9 +16,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy rest of project
 COPY . .
-
-# Create chroma directory inside container
-RUN mkdir -p /app/chroma
 
 EXPOSE 8000
 

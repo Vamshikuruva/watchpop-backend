@@ -109,8 +109,18 @@ def refresh(request: Request, response: Response):
 
 @router.post("/logout")
 def logout(response: Response):
-    response.delete_cookie(REFRESH_COOKIE_NAME, path="/auth")
-    response.delete_cookie(ACCESS_COOKIE_NAME, path="/")
+    response.delete_cookie(
+        REFRESH_COOKIE_NAME,
+        path="/auth",
+        secure=True,
+        samesite="none",
+    )
+    response.delete_cookie(
+        ACCESS_COOKIE_NAME,
+        path="/",
+        secure=True,
+        samesite="none",
+    )
     return {"message": "Logged out successfully"}
 
 

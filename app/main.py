@@ -1,12 +1,21 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.db.database import init_db
 from app.routes.auth import router as auth_router
 from app.routes.discover import router as discover_router
 from app.routes.movies import router as movies_router
 from app.routes.songs import router as songs_router
 from app.routes.full import router as full_router
 
-app = FastAPI(title="Movies & Songs Watchlist")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="Movies & Songs Watchlist", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

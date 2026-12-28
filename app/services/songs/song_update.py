@@ -1,37 +1,40 @@
-from app.db.chroma import songs_collection
+from app.db.database import get_conn
+
 
 def update_song(user_id: str, track_id: str, request):
-
     song_id = f"{user_id}:{track_id}"
-    
-    result = songs_collection.get(ids=[song_id])
 
-    if not result["ids"]:
-        raise ValueError("Song not found")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT user_id, listened, rating, my_tags FROM songs WHERE id = %s",
+                (song_id,),
+            )
+            row = cur.fetchone()
 
-    metadata = result["metadatas"][0]
+            if not row:
+                raise ValueError("Song not found")
 
-    if metadata["user_id"] != user_id:
-        raise ValueError("Unauthorized to update this song")
+            if row["user_id"] != user_id:
+                raise ValueError("Unauthorized to update this song")
 
-    # Update listened state
-    if request.listened is not None:
-        metadata["listened"] = request.listened
+            listened = request.listened if request.listened is not None else row["listened"]
+            rating = request.rating if request.rating is not None else row["rating"]
+            my_tags = (
+                ",".join(t.lower() for t in request.my_tags)
+                if request.my_tags is not None
+                else row["my_tags"]
+            )
 
-    # Update rating
-    if request.rating is not None:
-        metadata["rating"] = request.rating
-
-    # Update my_tags (replace strategy)
-    if request.my_tags is not None:
-        metadata["my_tags"] = ",".join(
-            t.lower() for t in request.my_tags
-        )
-
-    songs_collection.update(
-        ids=[song_id],
-        metadatas=[metadata]
-    )
+            cur.execute(
+                """
+                UPDATE songs
+                SET listened = %s, rating = %s, my_tags = %s
+                WHERE id = %s
+                """,
+                (listened, rating, my_tags, song_id),
+            )
+        conn.commit()
 
     return {
         "message": "Song updated successfully",

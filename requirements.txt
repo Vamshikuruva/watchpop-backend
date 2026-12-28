@@ -1,8 +1,9 @@
 fastapi
 uvicorn
-chromadb
+psycopg[binary]
 pydantic
 requests
+httpx
 python-dotenv
 python-jose
 passlib[argon2]

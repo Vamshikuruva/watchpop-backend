@@ -1,8 +1,9 @@
 from datetime import datetime
-from app.db.chroma import songs_collection
+from app.db.database import get_conn
 import requests
 
 ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
+
 
 def fetch_song_details(track_id: str):
     params = {
@@ -18,7 +19,6 @@ def fetch_song_details(track_id: str):
     if not results:
         return None
 
-    # First result is the track
     track = results[0]
 
     return {
@@ -32,63 +32,73 @@ def fetch_song_details(track_id: str):
         "source": "itunes"
     }
 
+
 def add_song_to_list(user_id: str, request):
     track_id = request.track_id
     song_id = f"{user_id}:{track_id}"
 
-    existing = songs_collection.get(ids=[song_id])
-    if existing["ids"]:
-        return {
-            "message": "Song already exists",
-            "track_id": track_id
-        }
-    
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM songs WHERE id = %s",
+                (song_id,),
+            )
+            if cur.fetchone():
+                return {
+                    "message": "Song already exists",
+                    "track_id": track_id
+                }
+
     song = fetch_song_details(track_id)
     if not song:
         raise ValueError("Song not found via iTunes lookup")
 
-    document = f"""
-    {song['title']}
-    Artist: {song['artist']}
-    Album: {song['album']}
-    """
-
-    metadata = {
-        #OWNERSHIP
-        "user_id": user_id,
-
-        #SONG IDENTITY
-        "track_id": track_id,
-        "title": song['title'],
-        "artist": song['artist'],
-        "album": song['album'],
-        "year": song['year'],
-        "type": "song",
-        "source": song['source'],
-
-        # TAGS
-        "friends_recommended": ",".join(t.lower() for t in request.friends_recommended) if request.friends_recommended else "",
-        "my_tags": "",
-
-        # STATE
-        "listened": request.listened,
-        "rating": request.rating,
-
-        # MEDIA
-        "image_url": song['image_url'],
-        "preview_url": song['preview_url'],
-
-        "created_at": datetime.utcnow().isoformat()
-    }
-
-    songs_collection.add(
-        ids=[song_id],
-        documents=[document.strip()],
-        metadatas=[metadata]
+    friends_recommended_str = (
+        ",".join(t.lower() for t in request.friends_recommended)
+        if request.friends_recommended
+        else ""
     )
+    created_at = datetime.utcnow().isoformat()
+
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO songs (
+                    id, user_id, track_id, title, artist, album, year,
+                    type, source, friends_recommended, my_tags,
+                    listened, rating, image_url, preview_url, created_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s
+                )
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    song_id,
+                    user_id,
+                    track_id,
+                    song["title"],
+                    song["artist"],
+                    song["album"],
+                    song["year"],
+                    "song",
+                    song["source"],
+                    friends_recommended_str,
+                    "",
+                    bool(request.listened),
+                    request.rating,
+                    song["image_url"],
+                    song["preview_url"],
+                    created_at,
+                ),
+            )
+        conn.commit()
 
     return {
         "message": "Song added successfully",
         "track_id": track_id,
-        "title": song['title']
+        "title": song["title"]
     }

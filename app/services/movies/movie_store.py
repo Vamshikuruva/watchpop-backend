@@ -1,10 +1,11 @@
 import os
 import requests
 from datetime import datetime
-from ...db.chroma import movies_collection
+from ...db.database import get_conn
 
 OMDB_API_KEY = os.getenv("OMDB_API_KEY") or "7b6d1d87"
 OMDB_URL = "https://www.omdbapi.com/"
+
 
 def fetch_movie_details(imdb_id: str):
     params = {
@@ -22,55 +23,65 @@ def fetch_movie_details(imdb_id: str):
 
     return data
 
+
 def add_movie_to_watchlist(user_id: str, request):
     imdb_id = request.imdb_id
     movie_id = f"{user_id}:{imdb_id}"
-    # 🔒 Deduplication check
-    existing = movies_collection.get(
-        ids=[movie_id],
-    )
 
-    if existing["ids"]:
-        return {
-            "message": "Movie already exists in watchlist",
-            "imdb_id": imdb_id
-        }
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM movies WHERE id = %s",
+                (movie_id,),
+            )
+            if cur.fetchone():
+                return {
+                    "message": "Movie already exists in watchlist",
+                    "imdb_id": imdb_id
+                }
 
     movie = fetch_movie_details(imdb_id)
 
-    document = f"""
-    {movie['Title']} ({movie.get('Year')})
-    Director: {movie.get('Director')}
-    Genre: {movie.get('Genre')}
-    Plot: {movie.get('Plot')}
-    """
+    friends_recommended_str = ",".join(
+        t.lower() for t in request.friends_recommended
+    ) or ""
+    image_url = movie.get("Poster") if movie.get("Poster") != "N/A" else None
+    created_at = datetime.utcnow().isoformat()
 
-    friends_recommended_str = ",".join(t.lower() for t in request.friends_recommended)
-    friends_recommended_str = friends_recommended_str or ""
-
-    metadata = {
-        "user_id": user_id,
-        "imdb_id": imdb_id,
-        "title": movie["Title"],
-        "year": movie.get("Year"),
-        "genre": movie.get("Genre"),
-        "director": movie.get("Director"),
-        "type": "movie",
-        "friends_recommended": friends_recommended_str,
-        "my_tags": "",
-        "watched": request.watched,
-        "rating": request.rating,
-        "image_url": movie.get("Poster") if movie.get("Poster") != "N/A" else None,
-        "created_at": datetime.utcnow().isoformat()
-    }
-
-    metadata = {k: v for k, v in metadata.items() if v is not None}
-
-    movies_collection.add(
-        ids=[movie_id],
-        documents=[document.strip()],
-        metadatas=[metadata]
-    )
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO movies (
+                    id, user_id, imdb_id, title, year, genre, director,
+                    type, friends_recommended, my_tags, watched, rating,
+                    image_url, created_at
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s,
+                    %s, %s
+                )
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    movie_id,
+                    user_id,
+                    imdb_id,
+                    movie["Title"],
+                    movie.get("Year"),
+                    movie.get("Genre"),
+                    movie.get("Director"),
+                    "movie",
+                    friends_recommended_str,
+                    "",
+                    bool(request.watched),
+                    request.rating,
+                    image_url,
+                    created_at,
+                ),
+            )
+        conn.commit()
 
     return {
         "message": "Movie added successfully",

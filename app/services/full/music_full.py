@@ -1,5 +1,5 @@
 import httpx
-from app.db.chroma import songs_collection
+from app.db.database import get_conn
 
 async def fetch_itunes(track_id: str):
     url = "https://itunes.apple.com/lookup"
@@ -24,18 +24,20 @@ async def get_full_music(track_id: str, user_id: str | None = None):
 
     # 2️⃣ Fetch user-specific metadata
     if user_id:
-        results = songs_collection.get(
-            where={
-                "$and": [
-                    {"user_id": user_id},
-                    {"track_id": track_id}
-                ]
-            }
-        )
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT listened, rating, friends_recommended, my_tags
+                    FROM songs
+                    WHERE user_id = %s AND track_id = %s
+                    LIMIT 1
+                    """,
+                    (user_id, track_id),
+                )
+                meta = cur.fetchone()
 
-        if results["metadatas"]:
-            meta = results["metadatas"][0]
-
+        if meta:
             user_entry = {
                 "listened": meta.get("listened", False),
                 "rating": meta.get("rating"),
