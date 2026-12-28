@@ -23,7 +23,7 @@ def set_refresh_cookie(response: Response, refresh_token: str):
         secure=True,
         samesite="none",
         max_age=60 * 60 * 24 * 30,  # 30 days
-        path="/auth",
+        path="/",
     )
 
 ACCESS_COOKIE_NAME = "access_token"
@@ -111,7 +111,7 @@ def refresh(request: Request, response: Response):
 def logout(response: Response):
     response.delete_cookie(
         REFRESH_COOKIE_NAME,
-        path="/auth",
+        path="/",
         secure=True,
         samesite="none",
     )
