@@ -1,3 +1,4 @@
+import os
 from fastapi import APIRouter, HTTPException, Depends, Response, Request
 from app.schemas.auth.register import RegisterSchema
 from app.schemas.auth.login import LoginSchema
@@ -11,6 +12,15 @@ from app.auth.dependencies import get_current_user
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 REFRESH_COOKIE_NAME = "refresh_token"
+ACCESS_COOKIE_NAME = "access_token"
+
+IS_PROD = os.getenv("ENV", "production").lower() == "production"
+COOKIE_SECURE = (
+    os.getenv("COOKIE_SECURE", "true" if IS_PROD else "false").lower() == "true"
+)
+COOKIE_SAMESITE = os.getenv(
+    "COOKIE_SAMESITE", "none" if IS_PROD else "lax"
+).lower()
 
 
 def set_refresh_cookie(response: Response, refresh_token: str):
@@ -18,25 +28,20 @@ def set_refresh_cookie(response: Response, refresh_token: str):
         key=REFRESH_COOKIE_NAME,
         value=refresh_token,
         httponly=True,
-        # secure=False,  # set False only for local dev if needed
-        # samesite="lax",
-        secure=True,
-        samesite="none",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
         max_age=60 * 60 * 24 * 30,  # 30 days
         path="/",
     )
 
-ACCESS_COOKIE_NAME = "access_token"
 
 def set_access_cookie(response: Response, access_token: str):
     response.set_cookie(
         key=ACCESS_COOKIE_NAME,
         value=access_token,
         httponly=True,
-        # secure=False,  # False for local dev only
-        # samesite="lax",
-        secure=True,
-        samesite="none",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
         max_age=60 * 15,  # 15 minutes
         path="/",
     )
@@ -122,14 +127,14 @@ def logout(response: Response):
     response.delete_cookie(
         REFRESH_COOKIE_NAME,
         path="/",
-        secure=True,
-        samesite="none",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
     )
     response.delete_cookie(
         ACCESS_COOKIE_NAME,
         path="/",
-        secure=True,
-        samesite="none",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
     )
     return {"message": "Logged out successfully"}
 
