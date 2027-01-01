@@ -41,6 +41,16 @@ def set_access_cookie(response: Response, access_token: str):
         path="/",
     )
 
+def serialize_user(user: dict) -> dict:
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "name": user["name"],
+        "profile_picture": user.get("picture") or "",
+        "provider": user.get("provider"),
+    }
+
+
 @router.post("/register")
 def register(data: RegisterSchema, response: Response):
     try:
@@ -54,7 +64,7 @@ def register(data: RegisterSchema, response: Response):
     set_access_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 
-    return {"message": "Login successful"}
+    return {"message": "Login successful", "user": serialize_user(user)}
 
 
 @router.post("/login")
@@ -70,7 +80,7 @@ def login(data: LoginSchema, response: Response):
     set_access_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 
-    return {"message": "Login successful"}
+    return {"message": "Login successful", "user": serialize_user(user)}
 
 
 @router.post("/google")
@@ -83,7 +93,7 @@ def google_auth(data: GoogleTokenRequest, response: Response):
     set_access_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 
-    return {"message": "Login successful"}
+    return {"message": "Login successful", "user": serialize_user(user)}
 
 
 @router.post("/refresh")
@@ -126,10 +136,4 @@ def logout(response: Response):
 
 @router.get("/me")
 def get_profile(user=Depends(get_current_user)):
-    return {
-        "id": user["id"],
-        "email": user["email"],
-        "name": user["name"],
-        "profile_picture": user.get("picture") or "",
-        "provider": user.get("provider"),
-    }
+    return serialize_user(user)
